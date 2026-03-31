@@ -111,6 +111,17 @@ class TorchVisionClassification(Stage):
                     params_to_update.append(param)
 
         self._model = self._model.to(self._device)
+        
+        if self._device.type == "cuda":
+            print(f"[{self.name}] Compiling model for {self._device}...")
+            try:
+                torch.set_float32_matmul_precision('high')
+                self._model = torch.compile(
+                    self._model, 
+                    mode="reduce-overhead"
+                )
+            except Exception as e:
+                print(f"Compilation failed, falling back to eager mode: {e}")
 
         if optimizer_config:
             optimizer_cls = get_component(optimizer_config.pop("component"))
@@ -121,11 +132,10 @@ class TorchVisionClassification(Stage):
             self._criterion = get_component(criterion_config["component"])()
 
     def run(self, query: Query) -> dict[int, Query]:
-        batch = query.data
-        [inputs, labels] = batch
-        inputs = inputs.to(self._device)
-        labels = labels.type(torch.LongTensor)
-        labels = labels.to(self._device)
+        inputs, labels = query.data
+        
+        if labels.device != self._device:
+            labels = labels.to(self._device)
 
         if query.split == "val":
             self._model.eval()
@@ -137,15 +147,13 @@ class TorchVisionClassification(Stage):
 
             preds = torch.argmax(outputs, dim=1)
 
-            print(f"Predictions: {preds}, Labels: {labels}")
+            # print(f"Predictions: {preds}, Labels: {labels}")
 
             if query.split == "train":
                 loss = self._criterion(outputs, labels)
                 loss.backward()
                 self._optimizer.step()
 
-        query.data = [
-            pred == label for pred, label in zip(preds.tolist(), labels.tolist())
-        ]
+        query.data = (preds == labels)
         output = {idx: query for idx in self.output_queues}
         return output

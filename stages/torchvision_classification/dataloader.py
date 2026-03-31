@@ -1,6 +1,7 @@
 import os
 from re import split
 from turtle import width
+import torch
 from torch.utils.data import DataLoader
 from torchvision.transforms import v2
 from torchvision.models import get_weight
@@ -59,42 +60,36 @@ class TorchVisionDataLoader(Stage):
         super().__init__(stage_config, pipeline_config)
 
         dataset_cls = get_component(self.extra_config["dataset"]["component"])
-
         self._splits = self.extra_config["dataset"].get("split", ["val"])
-        dataset_name = self.extra_config["dataset"]["component"].split(".")[-1]
-        dataset_root = self.extra_config["dataset"].get(
-            "root",
-            os.path.join(os.getcwd(), "tmp", "torchvision_dataset", dataset_name),
-        )
-        dataset_downloaded = os.path.isdir(dataset_root) and os.listdir(dataset_root)
-
+        
+        # 1. Determine the base transform
+        transform_cls = self.extra_config["dataset"].get("transform", None)
         weights_name = self.extra_config["dataset"].get("weights", None)
-        if weights_name is None:
-            transform = v2.ToTensor()
-        else:
-            weights = get_weight(weights_name)
-            transform = weights.transforms()
+        
+        if transform_cls:
+            # Use user-defined custom transform class
+            base_transform = get_component(transform_cls)
+        elif weights_name:
+            # Use transforms associated with specific model weights
+            base_transform = lambda x: get_weight(weights_name).transforms()
             print(f"Transform: {transform}")
 
-        transform_cls = self.extra_config["dataset"].get("transform", None)
+        else:
+            # DEFAULT: Resize to 224 and convert to Tensor to allow batching
+            # We use v2.Compose to ensure output is a Tensor/Image object
+            base_transform = lambda x: v2.Compose([
+                v2.Resize((224, 224)),
+                v2.ToImage(),
+                v2.ToDtype(torch.uint8, scale=True) 
+            ])
 
         self._datasets: dict[str, VisionDataset] = {
             x: dataset_cls(
-                root=dataset_root,
-                **({"split": x} if dataset_name.lower() != "cocodetection" else {}),
-                **(
-                    {"download": not dataset_downloaded}
-                    if dataset_name.lower() not in ["imagenet", "cocodetection"]
-                    else {}
-                ),
-                **(
-                    {"annFile": self.extra_config["dataset"]["annFile"]}
-                    if dataset_name.lower() == "cocodetection"
-                    else {}
-                ),
-                transform=(
-                    transform if not transform_cls else get_component(transform_cls)(x)
-                ),
+                root=os.path.join(os.getcwd(), "tmp", "torchvision_dataset", 
+                                  self.extra_config["dataset"]["component"].split(".")[-1]),
+                split=x,
+                download=True,
+                transform=base_transform(x) if transform_cls else base_transform(None),
             )
             for x in self._splits
         }
