@@ -134,8 +134,8 @@ class TorchVisionClassification(Stage):
     def run(self, query: Query) -> dict[int, Query]:
         inputs, labels = query.data
         
-        if labels.device != self._device:
-            labels = labels.to(self._device)
+        inputs = inputs.to(self._device)
+        labels = labels.to(self._device)
 
         if query.split == "val":
             self._model.eval()

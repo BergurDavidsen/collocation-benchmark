@@ -72,7 +72,7 @@ class TorchVisionDataLoader(Stage):
         elif weights_name:
             # Use transforms associated with specific model weights
             base_transform = lambda x: get_weight(weights_name).transforms()
-            print(f"Transform: {transform}")
+            print(f"Transform: {transform_cls}")
 
         else:
             # DEFAULT: Resize to 224 and convert to Tensor to allow batching

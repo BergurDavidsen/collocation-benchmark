@@ -5,15 +5,15 @@ listeners:
   - top
   - iostat
 pipelines:
-  - name: EfficientNetv2 S Imagenette inference (num_workers 8, queue 20)
+  - name: EfficientNetv2 S Imagenette inference (num_workers 2, large dataset, remove preprocess stage, after cache flush)
     inputs: [0]
-    outputs: [2]
+    outputs: [1]
     dataset_stage_id: 0
     loadgen:
       component: loadgen.PoissonLoadScheduler
       max_queries: 200
       timeout: 30
-      queue_depth: 20
+      queue_depth: 10
       config:
         rate: 10 # average #requests/sec
     stages:
@@ -25,30 +25,22 @@ pipelines:
         disable_logs: false
         config:
           batch_size: 64
-          preprocess: False
+          preprocess: True
           preload: True
-          num_workers: 8 # if 0 no prefetching else prefetches 2*num_workers samples
+          num_workers: 2 # if 0 no prefetching else prefetches 2*num_workers samples
           dataset:
             component: torchvision.datasets.Imagenette
             split: [val]
-      - name: Preprocess Imagenette data coming from DataLoader
-        id: 1
-        outputs: [2]
-        component: stages.torchvision_classification.TorchVisionPreprocessFromWeights
-        polling_policy: utils.queues.polling.SingleQueuePolicy
-        disable_logs: false
-        config:
-          weights: EfficientNet_V2_S_Weights.IMAGENET1K_V1
-          device: cuda
+            weights: EfficientNet_V2_S_Weights.IMAGENET1K_V1
       - name: EfficientNet inference
-        id: 2
+        id: 1
         outputs: []
         component: stages.torchvision_classification.TorchVisionClassification
         polling_policy: utils.queues.polling.SingleQueuePolicy
         disable_logs: false
         config:
           model: 
-            component: torchvision.models.efficientnet_v2_s
+            component: torchvision.models.efficientnet_v2_l
             # model_checkpoint_path: "tmp/efficientnet_v2_imagenette.pth"
             replace_classifier: True
             num_classes: 10
