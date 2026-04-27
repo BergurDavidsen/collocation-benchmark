@@ -5,7 +5,7 @@ data/
 tmp/
 stages/anemll/models/
 trace*.pftrace
-
+generated_configs/
 # VSCode
 .vscode
 .DS_Store

@@ -5,7 +5,7 @@ listeners:
   - top
   - iostat
 pipelines:
-  - name: RAG generation
+  - name: RAG generation (minimal prints)
     inputs: [0]
     outputs: [1]
     dataset_stage_id: 0

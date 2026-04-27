@@ -17,11 +17,11 @@ class PreloadedDataset(VisionDataset):
         self.transform = transform
         self.data = []
         for data_point in dataset:
-            self.data.append(data_point)
+            x, y = data_point
+            self.data.append((transform(x), y))
 
     def __getitem__(self, index):
-        x, y = self.data[index]
-        return self.transform(x), y
+        return self.data[index]
 
     def __len__(self):
         return len(self.data)
@@ -31,7 +31,7 @@ def transform_openimages(split):
     if split == "train":
         return v2.Compose(
             [
-                v2.Resize((800, 800)),
+                weights.transform(),
                 v2.RandomHorizontalFlip(),
                 v2.ToTensor(),
             ]
@@ -40,7 +40,7 @@ def transform_openimages(split):
         return v2.Compose(
             [
                 v2.RGB(),
-                v2.Resize((800, 800)),
+                weights.transform(),
                 v2.ToTensor(),
             ]
         )
@@ -65,14 +65,14 @@ class TorchVisionDataLoader(Stage):
         # 1. Determine the base transform
         transform_cls = self.extra_config["dataset"].get("transform", None)
         weights_name = self.extra_config["dataset"].get("weights", None)
-        
+                
         if transform_cls:
             # Use user-defined custom transform class
             base_transform = get_component(transform_cls)
+            print(f"Transform: {transform_cls}")
         elif weights_name:
             # Use transforms associated with specific model weights
             base_transform = lambda x: get_weight(weights_name).transforms()
-            print(f"Transform: {transform_cls}")
 
         else:
             # DEFAULT: Resize to 224 and convert to Tensor to allow batching
@@ -80,15 +80,18 @@ class TorchVisionDataLoader(Stage):
             base_transform = lambda x: v2.Compose([
                 v2.Resize((224, 224)),
                 v2.ToImage(),
-                v2.ToDtype(torch.uint8, scale=True) 
+                v2.ToDtype(torch.float32, scale=True) 
             ])
-
+            
+        # Get the size from config, default to '320' if not provided
+        #dataset_size = self.extra_config["dataset"].get("size", "320")
+    
         self._datasets: dict[str, VisionDataset] = {
             x: dataset_cls(
-                root=os.path.join(os.getcwd(), "tmp", "torchvision_dataset", 
-                                  self.extra_config["dataset"]["component"].split(".")[-1]),
+                root=os.path.join(os.getcwd(), "tmp", "imagenet"),
                 split=x,
-                download=True,
+                #download=False,
+                #size=dataset_size,
                 transform=base_transform(x) if transform_cls else base_transform(None),
             )
             for x in self._splits
@@ -138,14 +141,17 @@ class TorchVisionDataLoader(Stage):
 
         num_workers = self.extra_config.get("num_workers", 0)
 
+        #use_pin_memory = torch.cuda.is_available()
+        
         if self.extra_config.get("preprocess", True):
             self._dataloaders = {
                 k: DataLoader(
                     v,
                     self._batch_size,
                     num_workers=num_workers,
-                    shuffle=True,
+                    shuffle=False,
                     drop_last=True,
+                    #pin_memory=use_pin_memory
                 )
                 for (k, v) in self._datasets.items()
             }
@@ -155,18 +161,25 @@ class TorchVisionDataLoader(Stage):
                     v,
                     self._batch_size,
                     num_workers=num_workers,
-                    shuffle=True,
+                    shuffle=False,
                     drop_last=True,
                     collate_fn=self._custom_collate_fn,
+                    #pin_memory=use_pin_memory
                 )
                 for (k, v) in self._datasets.items()
             }
 
     def run(self, query: Query) -> dict[int, Query]:
+        # torch.cuda.memory._record_memory_history()
+
         if query.batch == 0:
             self._dataloader_iter = iter(self._dataloaders[query.split])
+
         next_batch = next(self._dataloader_iter)
-        # print(f"Batch: {next_batch}")
         query.data = next_batch
+
         output = {idx: query for idx in self.output_queues}
+        
+        # torch.cuda.memory._dump_snapshot("dataloader.pickle")
+
         return output

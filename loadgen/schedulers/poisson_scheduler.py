@@ -51,6 +51,7 @@ class PoissonLoadScheduler(LoadScheduler):
         It uses the dataset splits defined in `self.dataset_splits` to generate queries for each split and batch.
         The method also handles timeout and stop signals to ensure proper termination of the query generation process.
         """
+        # print(f"max_queries type={type(self.max_queries)}, value={self.max_queries!r}")
 
         # start the timeout timer
         self.timer.start()
@@ -67,9 +68,17 @@ class PoissonLoadScheduler(LoadScheduler):
                         break
 
                     # sleep until it's time to generate next query
-                    sleep(self.offsets[counter])
+                    sleep_time = self.offsets[counter]
+                    # print(f"SCHEDULER sleeping for {sleep_time:.4f}s at counter={counter}")
+                    sleep(sleep_time)
 
                     # push the query onto queue
+                    if counter >= self.max_queries:
+                        # print(f"SCHEDULER DONE at counter={counter}, batch_idx={batch_idx}")
+                        self.stop = True
+                        break
+                    #print(f"SCHEDULER putting query counter={counter}, batch_idx={batch_idx}")
+                
                     queue.put_nowait(
                         Query(
                             split=split_name,
@@ -77,7 +86,7 @@ class PoissonLoadScheduler(LoadScheduler):
                             query_submitted_timestamp=time(),
                         )
                     )
-
+                
                     # increament the counter and check that it does not exceed max_queries
                     counter += 1
                     if counter >= self.max_queries:
@@ -91,5 +100,7 @@ class PoissonLoadScheduler(LoadScheduler):
                 break
 
         # push termination element onto the queue
+        print(f"SCHEDULER exited while loop, stop={self.stop}, counter={counter}")
         queue.put(None)
+        print(f"SCHEDULER sent None sentinel")
         self.timer.cancel()

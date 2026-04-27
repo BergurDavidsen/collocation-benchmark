@@ -1,0 +1,54 @@
+name: "ImageNet inference autocast float16 compiled (${PARAM} ${PARAM_VALUE}) [${REP}]"
+listeners:
+  - smi
+  - dcgmi
+  - top
+  - iostat
+pipelines:
+  - name: autocast float16, compiled, queue_depth ${QUEUE_DEPTH}, rate ${RATE}, batch_size ${BATCH_SIZE}, num_workers ${NUM_WORKERS} [${REP}]
+    inputs: [0]
+    outputs: [1]
+    dataset_stage_id: 0
+    loadgen:
+      component: loadgen.OfflineLoadScheduler
+      max_queries: ${MAX_QUERIES}
+      timeout: 1000
+      queue_depth: ${QUEUE_DEPTH}
+      config:
+        rate: ${RATE} # average #requests/sec
+    stages:
+      - name: Load ImageNet samples
+        id: 0
+        outputs: [1]
+        component: stages.torchvision_classification.TorchVisionDataLoader
+        polling_policy: utils.queues.polling.SingleQueuePolicy
+        disable_logs: false
+        config:
+          batch_size: ${BATCH_SIZE}
+          preprocess: True
+          preload: False
+          num_workers: ${NUM_WORKERS} # if 0 no prefetching else prefetches 2*num_workers samples
+          dataset:
+            component: torchvision.datasets.ImageNet
+            split: [val]
+            # size: "full"
+            ${DATASET_WEIGHTS}weights: EfficientNet_V2_S_Weights.IMAGENET1K_V1
+      - name: EfficientNet inference
+        id: 1
+        outputs: []
+        component: stages.torchvision_classification.TorchVisionClassification
+        polling_policy: utils.queues.polling.SingleQueuePolicy
+        disable_logs: false
+        config:
+          model: 
+            component: torchvision.models.efficientnet_v2_s
+            # model_checkpoint_path: "tmp/efficientnet_v2_imagenette.pth"
+            weights: EfficientNet_V2_S_Weights.IMAGENET1K_V1
+            replace_classifier: False
+            num_classes: 1000
+          # optimizer:
+          #   component: torch.optim.Adam
+          #   lr: 0.001
+          criterion:
+            component: torch.nn.CrossEntropyLoss
+          device: cuda

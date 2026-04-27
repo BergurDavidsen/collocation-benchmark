@@ -6,6 +6,8 @@ import logging
 from typing import Any
 import json
 
+import torch.cuda.nvtx as nvtx
+
 from utils.queues.polling.polling_policy import PollingPolicy
 from utils.queues.peekable_queue import PeekableQueue
 from utils.component import get_component
@@ -168,6 +170,9 @@ class Stage:
         """
         Prepare the stage for execution.
         """
+        
+        nvtx.range_push(f"Prepare: {self.name}") # --- NVTX Push ---
+        
         if (
             len(self._input_queues) > 1
             and self._polling_policy == "stages.queues.polling.SingleQueuePolicy"
@@ -178,6 +183,8 @@ class Stage:
         )
         self._thread = Thread(target=self.run_wrapper)
         self._thread.start()
+        
+        nvtx.range_pop() # --- NVTX Pop ---
 
     def _get_input_from_queues(self) -> Query | None:
         """Retrieve items from all input queues
@@ -242,11 +249,13 @@ class Stage:
         self.pre_run()
         while True:
             query = self._get_input_from_queues()
-            if not query:
+            if query is None:
                 # received terminating element (None)
                 self._push_to_all_outputs(None)
                 break
-
+            
+            nvtx.range_push(f"Stage: {self.name}")
+            
             if not self.disable_logs:
                 log_phase_single(self.parent_name, self.name, "run", "start")
 
@@ -255,4 +264,7 @@ class Stage:
             self._push_to_outputs(outputs)
             if not self.disable_logs:
                 log_phase_single(self.parent_name, self.name, "run", "end")
+            
+            nvtx.range_pop()
+            
         self.post_run()

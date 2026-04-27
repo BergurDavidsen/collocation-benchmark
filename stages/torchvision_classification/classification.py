@@ -5,6 +5,11 @@ import torch
 from torch.nn import Linear, CrossEntropyLoss
 from torch.optim import SGD
 from torchvision.models import get_model
+from torch.amp import autocast
+
+import radt
+
+import time
 
 from stages.stage import Stage, log_phase, log_phase_single
 from utils.schemas import Query, StageModel, PipelineModel
@@ -34,6 +39,9 @@ class TorchVisionClassification(Stage):
 
         self._device = self._parse_device(self.extra_config["device"])
         self._num_classes = self.extra_config["model"].get("num_classes", 1000)
+        
+        self.total_images_processed = 0
+        self.first_batch_time = None
 
     def _replace_last_module(self, module):
         """Replace the last module/layer inside the classifier head of the model.
@@ -110,12 +118,13 @@ class TorchVisionClassification(Stage):
                     param.requires_grad = True
                     params_to_update.append(param)
 
-        self._model = self._model.to(self._device)
+        self._model = self._model.to(self._device, memory_format=torch.channels_last)
         
-        if self._device.type == "cuda":
+        torch.backends.cudnn.benchmark = True
+        torch.set_float32_matmul_precision('high')
+        if self._device.type == "cuda" and not self.extra_config.get("optimizer"):
             print(f"[{self.name}] Compiling model for {self._device}...")
             try:
-                torch.set_float32_matmul_precision('high')
                 self._model = torch.compile(
                     self._model, 
                     mode="reduce-overhead"
@@ -132,28 +141,64 @@ class TorchVisionClassification(Stage):
             self._criterion = get_component(criterion_config["component"])()
 
     def run(self, query: Query) -> dict[int, Query]:
+        
+        if self.first_batch_time is None:
+            self.first_batch_time = time.perf_counter()
+            
         inputs, labels = query.data
         
-        inputs = inputs.to(self._device)
+        # 1. Capture Tensor Metadata
+        current_batch_size = inputs.size(0)
+        #tensor_shape = list(inputs.shape) # e.g., [64, 3, 224, 224]
+        # Calculate size in Megabytes: (num_elements * bytes_per_element) / 1024^2
+        #tensor_size_mb = (inputs.nelement() * inputs.element_size()) / (1024 * 1024)
+        
+        self.total_images_processed += current_batch_size
+                
+        inputs = inputs.to(self._device, memory_format=torch.channels_last)
         labels = labels.to(self._device)
-
-        if query.split == "val":
+        
+        # inputs = inputs.to(self._device, non_blocking=True, memory_format=torch.channels_last)
+        # labels = labels.to(self._device, non_blocking=True)
+        
+        if query.split == "val" or query.split == "test":
             self._model.eval()
         else:
             self._model.train()
+        
+        is_training = self._optimizer is not None
+        
+        with torch.inference_mode():
+            with autocast(
+                device_type=self._device.type,
+                dtype=torch.float16,
+                enabled=(self._device.type == "cuda")
+            ):
+                outputs = self._model(inputs)
+                
+                preds = torch.argmax(outputs, dim=1)
 
-        with torch.set_grad_enabled(query.split == "train"):
-            outputs = self._model(inputs)
+                loss = None
+                if self._criterion is not None:
+                    loss = self._criterion(outputs, labels)
+                
+            # if is_training:
+            #     loss.backward()
+            #     self._optimizer.step()
+        
+        correct = (preds == labels).sum().item()
+        batch_acc = correct / labels.size(0)    
+        # 4. Log Metrics via radt
+        metrics = {
+            "ML - Total Images Processed": self.total_images_processed,
+            "ML - Batch Accuracy": batch_acc,
+        }
 
-            preds = torch.argmax(outputs, dim=1)
-
-            # print(f"Predictions: {preds}, Labels: {labels}")
-
-            if query.split == "train":
-                loss = self._criterion(outputs, labels)
-                loss.backward()
-                self._optimizer.step()
-
-        query.data = (preds == labels)
+        if loss is not None:
+            metrics["ML - Inference Loss"] = loss.item()
+        
+        radt.log_metrics(metrics)
+        
+        query.data = None #(preds == labels)
         output = {idx: query for idx in self.output_queues}
         return output

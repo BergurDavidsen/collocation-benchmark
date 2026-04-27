@@ -14,5 +14,8 @@ class SingleQueuePolicy(PollingPolicy):
         Returns:
             Query | None: The next query from the first input queue or None as a terminating character.
         """
-
-        return next(iter(self.input_queues.values())).get()
+        q = next(iter(self.input_queues.values()))
+        # print(f"POLICY waiting on queue id={id(q)}, size={q.qsize()}")
+        result = q.get()
+        # print(f"POLICY got: {type(result)}")
+        return result

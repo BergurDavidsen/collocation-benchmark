@@ -1,5 +1,5 @@
 from .dataloader import TorchVisionDataLoader, transform_openimages
-
+from .synthetic_dataloader import SyntheticDataLoader
 # from .torchvision_dataset import TorchVisionDataset
 from .preprocessing import TorchVisionPreprocessFromWeights
 from .classification import TorchVisionClassification

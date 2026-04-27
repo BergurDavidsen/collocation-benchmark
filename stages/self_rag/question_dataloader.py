@@ -46,14 +46,14 @@ class CombinedDataset(Dataset):
             {"role": "user", "content": sample["input"]},
         ]
 
-        print("chat", chat)
+        #print("chat", chat)
         sample["templated_input"] = self.tokenizer.apply_chat_template(
             chat,
             tokenize=False,
             add_generation_prompt=True,
         )
 
-        print("sample", sample)
+        #print("sample", sample)
 
         return sample
 
@@ -121,7 +121,7 @@ class RAGDataLoader(Stage):
         if query.batch == 0:
             self._dataloader_iter = iter(self._dataloader)
         next_batch = next(self._dataloader_iter)
-        print(next_batch)
+        #print(next_batch)
         query.data = next_batch["templated_input"]
         query.context = {"original_query": next_batch["input"]}
         output = {idx: query for idx in self.output_queues}

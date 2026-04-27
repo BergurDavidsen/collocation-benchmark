@@ -160,7 +160,7 @@ class Inference(Stage):
     def run(self, query: Query) -> dict[int, Query]:
         batch = query.data
 
-        print("Input data:", batch)
+        #print("Input data:", batch)
 
         if self._outlines_generator:
             if self._mutex:
@@ -207,7 +207,7 @@ class Inference(Stage):
                 generated_ids, skip_special_tokens=True
             )
 
-        print("Raw model output: ", model_out)
+        #print("Raw model output: ", model_out)
 
 
         if self._data_model:

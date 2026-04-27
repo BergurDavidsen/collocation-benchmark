@@ -11,7 +11,7 @@ class SQLiteSearch(Stage):
         super().__init__(stage_config, pipeline_config)
 
         # create a connection to the database
-        con = sqlite3.connect(self.extra_config["db_path"])
+        con = sqlite3.connect(self.extra_config["db_path"], check_same_thread=False)
         self._cur = con.cursor()
 
     def get_schema(self):
@@ -31,18 +31,22 @@ class SQLiteSearch(Stage):
 
     def pre_run(self) -> None:
         # connection to the database needs to be reeastablished in the run thread
-        con = sqlite3.connect(self.extra_config["db_path"])
+        con = sqlite3.connect(self.extra_config["db_path"], check_same_thread=False)
         self._cur = con.cursor()
 
     def run(self, query: Query) -> dict[int, Query]:
         # execute the query and return the results
-
-        print("query:\n", query.data)
-        results = self._cur.execute(query.data[0]).fetchall()
-
-        print("results:\n", results)
-
-        query.data = results
+        sql_to_run = query.data[0]
+        print("Executing SQL:\n", sql_to_run)
+        
+        try:
+            results = self._cur.execute(sql_to_run).fetchall()
+            query.data = results
+        except sqlite3.OperationalError as e:
+            print(f"!!! SQL Error: {e}")
+            # Pass an error message forward so the next stage knows retrieval failed
+            query.data = [f"Error: {str(e)}"] 
+            query.context["retrieval_failed"] = True
 
         output = {idx: query for idx in self.output_queues}
         return output

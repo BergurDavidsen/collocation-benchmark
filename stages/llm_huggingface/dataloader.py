@@ -180,7 +180,7 @@ class HuggingFaceDataLoader(Stage):
         if query.batch == 0:
             self._dataloader_iter = iter(self._dataloaders[query.split])
         next_batch = next(self._dataloader_iter)
-        print(next_batch)
+        #print(next_batch)
         query.data = next_batch
         output = {idx: query for idx in self.output_queues}
         return output
